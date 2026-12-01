@@ -35,34 +35,41 @@ export const test = base.extend<Fixtures>({
     await api.dispose();
   },
 
-  favorite: async ({ api }, use) => {
-    // Seeded favorites exist and a duplicate returns 409, so pick a product not yet favorited.
-    const existing = await api.get('/favorites');
-    expect(existing.status()).toBe(200);
-    const taken = new Set((await existing.json()).map((f: { product_id: string }) => f.product_id));
+  favorite: async ({ api }, use, testInfo) => {
+    const favorite = await createFavorite(api, testInfo.parallelIndex);
+    await use(favorite);
 
-    let productId = await anyProductId(api, process.env.API_URL!);
-    if (taken.has(productId)) {
-      const products = await api.get('/products');
-      expect(products.status()).toBe(200);
-      const free = (await products.json()).data.find((p: { id: string }) => !taken.has(p.id));
-      if (!free) throw new Error('Every product on page 1 is already a favorite. Re-seed Toolshop.');
-      productId = free.id;
-    }
+    // 404 when the test already removed it.
+    const deleted = await api.delete(`/favorites/${favorite.id}`);
+    expect([204, 404]).toContain(deleted.status());
+  },
+});
 
+// Parallel tests share one customer, so a product can be favorited by another test
+// between the lookup and the POST (409). Start at a different product per worker and move on.
+async function createFavorite(api: APIRequestContext, offset: number): Promise<Favorite> {
+  const existing = await api.get('/favorites');
+  expect(existing.status()).toBe(200);
+  const taken = new Set((await existing.json()).map((f: { product_id: string }) => f.product_id));
+
+  const products = await api.get('/products');
+  expect(products.status()).toBe(200);
+  const first = await anyProductId(api, process.env.API_URL!);
+  const ids: string[] = [first, ...(await products.json()).data.map((p: { id: string }) => p.id)];
+  const free = [...new Set(ids)].filter((id) => !taken.has(id));
+  const candidates = [...free.slice(offset % free.length), ...free.slice(0, offset % free.length)];
+
+  for (const productId of candidates) {
     const created = await api.post('/favorites', { data: { product_id: productId } });
+    if (created.status() === 409) continue;
     expect(created.status()).toBe(201);
     const { id } = await created.json();
 
     const product = await api.get(`/products/${productId}`);
     expect(product.status()).toBe(200);
-    const { name } = await product.json();
-
-    await use({ id, productId, productName: name });
-
-    const deleted = await api.delete(`/favorites/${id}`);
-    expect(deleted.status()).toBe(204);
-  },
-});
+    return { id, productId, productName: (await product.json()).name };
+  }
+  throw new Error('No free product to favorite on page 1. Re-seed Toolshop.');
+}
 
 export { expect };
