@@ -1,4 +1,5 @@
 import { test as base, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { anyProductId } from '../support/product';
@@ -7,32 +8,80 @@ export const authFile = (role: 'customer' | 'admin'): string =>
   path.join(__dirname, '..', '.auth', `${role}.json`);
 
 type Favorite = { id: string; productId: string; productName: string };
+export type NewUser = { id: string; email: string; password: string; api: APIRequestContext };
 
 type Fixtures = {
   api: APIRequestContext;
+  adminApi: APIRequestContext;
+  anonApi: APIRequestContext;
   favorite: Favorite;
+  newUser: NewUser;
 };
 
-function customerToken(): string {
-  const state = JSON.parse(fs.readFileSync(authFile('customer'), 'utf-8'));
+function tokenFor(role: 'customer' | 'admin'): string {
+  const state = JSON.parse(fs.readFileSync(authFile(role), 'utf-8'));
   const token = state.origins
     .flatMap((o: { localStorage: { name: string; value: string }[] }) => o.localStorage)
     .find((item: { name: string }) => item.name === 'auth-token')?.value;
-  if (!token) throw new Error('No auth-token in .auth/customer.json. Did the setup project run?');
+  if (!token) throw new Error(`No auth-token in .auth/${role}.json. Did the setup project run?`);
   return token;
+}
+
+export async function apiContext(token?: string): Promise<APIRequestContext> {
+  const apiUrl = process.env.API_URL;
+  if (!apiUrl) throw new Error('Missing API_URL in .env');
+  return playwrightRequest.newContext({
+    baseURL: apiUrl,
+    extraHTTPHeaders: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+}
+
+export async function registerUser(anonApi: APIRequestContext): Promise<{ id: string; email: string; password: string }> {
+  const email = `day04-${randomUUID()}@example.test`;
+  const password = `Day4-${randomUUID().slice(0, 8)}!aA1`;
+  const res = await anonApi.post('/users/register', {
+    data: {
+      first_name: 'Day4', last_name: 'Throwaway', dob: '1990-01-01', phone: '0123456789', email, password,
+      address: { street: 'Main 1', city: 'Utrecht', state: 'UT', country: 'NL', postal_code: '1234 AB' },
+    },
+  });
+  expect(res.status()).toBe(201);
+  return { id: (await res.json()).id, email, password };
 }
 
 export const test = base.extend<Fixtures>({
   api: async ({}, use) => {
-    const apiUrl = process.env.API_URL;
-    if (!apiUrl) throw new Error('Missing API_URL in .env');
-
-    const api = await playwrightRequest.newContext({
-      baseURL: apiUrl,
-      extraHTTPHeaders: { Authorization: `Bearer ${customerToken()}`, Accept: 'application/json' },
-    });
+    const api = await apiContext(tokenFor('customer'));
     await use(api);
     await api.dispose();
+  },
+
+  adminApi: async ({}, use) => {
+    const api = await apiContext(tokenFor('admin'));
+    await use(api);
+    await api.dispose();
+  },
+
+  anonApi: async ({}, use) => {
+    const api = await apiContext();
+    await use(api);
+    await api.dispose();
+  },
+
+  newUser: async ({ anonApi, adminApi }, use) => {
+    const user = await registerUser(anonApi);
+    const login = await anonApi.post('/users/login', { data: { email: user.email, password: user.password } });
+    expect(login.status()).toBe(200);
+    const api = await apiContext((await login.json()).access_token);
+    await use({ ...user, api });
+
+    const favorites = await api.get('/favorites');
+    if (favorites.status() === 200) {
+      for (const f of await favorites.json()) await api.delete(`/favorites/${f.id}`);
+    }
+    await api.dispose();
+    const deleted = await adminApi.delete(`/users/${user.id}`);
+    expect(deleted.status()).toBe(204);
   },
 
   favorite: async ({ api }, use, testInfo) => {
