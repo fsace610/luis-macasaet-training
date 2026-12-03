@@ -18,7 +18,7 @@
 - **PRs #1–#4:** open, waiting for review.
 
 ## Blocked or at risk
-- **CI on GitHub (resolved setback):** the first two runs failed. Toolshop started in both shards, but its API returned 500 because the API's storage folder belonged to the wrong user inside the CI container. The first fix ran without permission to change that; the second ran it as root, and the third run was [green](https://github.com/fsace610/luis-macasaet-training/actions/runs/47134119721) (14 + 14 passed). No date moved.
+- **CI on GitHub (resolved setback):** the first two runs failed. Toolshop started in both shards, but its API returned 500 because the API's storage folder belonged to the wrong user inside the CI container. The first fix ran without permission to change that; the second ran it as root, and the third run was [green](https://github.com/fsace610/luis-macasaet-training/actions/runs/47134119721) (14 + 14 passed).
 - **Stacked PRs (risk):** each PR builds on the one before (#1 → #2 → #3 → #4), so a delay reviewing #1 holds up all of them. Reviewing #1 first unblocks the rest.
 
 ## Next (Week 2)
