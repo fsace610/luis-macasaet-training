@@ -1,27 +1,136 @@
 name: Playwright Tests
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+  workflow_dispatch:
+
+env:
+  TOOLSHOP_REPO: https://github.com/testsmith-io/practice-software-testing
+  TOOLSHOP_REF: ae7caecb811dd8952c09d997e69be7cb946ecd44
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   test:
+    name: test (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     timeout-minutes: 60
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2]
+        shardTotal: [2]
+    env:
+      BASE_URL: http://localhost:4200
+      API_URL: http://localhost:8091
+      CUSTOMER_EMAIL: ${{ secrets.CUSTOMER_EMAIL }}
+      CUSTOMER_PASSWORD: ${{ secrets.CUSTOMER_PASSWORD }}
+      CUSTOMER2_EMAIL: ${{ secrets.CUSTOMER2_EMAIL }}
+      CUSTOMER2_PASSWORD: ${{ secrets.CUSTOMER2_PASSWORD }}
+      ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      TOOLSHOP_DIR: ${{ github.workspace }}/../toolshop
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v4
-      with:
-        node-version: lts/*
-    - name: Install dependencies
-      run: npm ci
-    - name: Install Playwright Browsers
-      run: npx playwright install --with-deps
-    - name: Run Playwright tests
-      run: npx playwright test
-    - uses: actions/upload-artifact@v4
-      if: ${{ !cancelled() }}
-      with:
-        name: playwright-report
-        path: playwright-report/
-        retention-days: 30
+      - uses: actions/checkout@v4
+
+      - name: Start Toolshop
+        run: |
+          rm -rf "$TOOLSHOP_DIR"
+          git clone --quiet "$TOOLSHOP_REPO" "$TOOLSHOP_DIR"
+          git -C "$TOOLSHOP_DIR" checkout --quiet "$TOOLSHOP_REF"
+          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" up -d --build
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Seed Toolshop
+        run: |
+          cd "$TOOLSHOP_DIR"
+          code=$(docker wait "$(docker compose -f docker-compose.yml ps -aq composer)")
+          if [ "$code" != 0 ]; then
+            echo "composer install exited with $code, retrying without the process timeout"
+            docker compose -f docker-compose.yml run --rm -e COMPOSER_PROCESS_TIMEOUT=0 composer
+          fi
+          seeded=false
+          for attempt in $(seq 1 20); do
+            if docker compose -f docker-compose.yml exec -T laravel-api php artisan migrate:fresh --seed --force; then
+              seeded=true
+              break
+            fi
+            echo "Database not ready (attempt $attempt), retrying in 5s"
+            sleep 5
+          done
+          [ "$seeded" = true ] || exit 1
+          # composer writes these as its own uid; php-fpm runs as www-data and must write here.
+          docker compose -f docker-compose.yml exec -T -u root laravel-api chown -R www-data:www-data storage bootstrap/cache
+
+      - name: Wait for Toolshop API and UI
+        run: |
+          curl -sf -o /dev/null --retry 120 --retry-delay 5 --retry-all-errors http://localhost:8091/products
+          curl -sf -o /dev/null --retry 180 --retry-delay 5 --retry-all-errors http://localhost:4200
+
+      - name: Run Playwright tests
+        run: npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
+
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-report-${{ matrix.shardIndex }}
+          path: blob-report
+          retention-days: 1
+
+      - name: Toolshop logs on failure
+        if: ${{ failure() }}
+        run: |
+          curl -s http://localhost:8091/products | head -c 2000 || true
+          echo
+          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" exec -T laravel-api sh -c 'ls -la storage storage/logs; tail -n 40 storage/logs/laravel.log' || true
+          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" logs --tail 100
+
+      - name: Stop Toolshop
+        if: ${{ always() }}
+        run: docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" down -v
+
+  merge-reports:
+    if: ${{ !cancelled() }}
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download blob reports
+        uses: actions/download-artifact@v4
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+
+      - name: Merge into one HTML report
+        run: npx playwright merge-reports --reporter html ./all-blob-reports
+
+      - name: Upload HTML report
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 30
