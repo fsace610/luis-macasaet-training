@@ -62,12 +62,18 @@ jobs:
             echo "composer install exited with $code, retrying without the process timeout"
             docker compose -f docker-compose.yml run --rm -e COMPOSER_PROCESS_TIMEOUT=0 composer
           fi
+          seeded=false
           for attempt in $(seq 1 20); do
-            docker compose -f docker-compose.yml exec -T laravel-api php artisan migrate:fresh --seed --force && exit 0
+            if docker compose -f docker-compose.yml exec -T laravel-api php artisan migrate:fresh --seed --force; then
+              seeded=true
+              break
+            fi
             echo "Database not ready (attempt $attempt), retrying in 5s"
             sleep 5
           done
-          exit 1
+          [ "$seeded" = true ] || exit 1
+          # artisan ran as root and composer as another uid; php-fpm runs as www-data and must write here.
+          docker compose -f docker-compose.yml exec -T laravel-api chown -R www-data:www-data storage bootstrap/cache
 
       - name: Wait for Toolshop API and UI
         run: |
@@ -87,7 +93,11 @@ jobs:
 
       - name: Toolshop logs on failure
         if: ${{ failure() }}
-        run: docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" logs --tail 100
+        run: |
+          curl -s http://localhost:8091/products | head -c 2000 || true
+          echo
+          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" exec -T laravel-api sh -c 'ls -la storage storage/logs; tail -n 40 storage/logs/laravel.log' || true
+          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" logs --tail 100
 
       - name: Stop Toolshop
         if: ${{ always() }}
