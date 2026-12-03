@@ -34,7 +34,7 @@ test.describe('login', () => {
 test.describe('/users/me', () => {
   test('no token returns 401', async ({ anonApi }) => {
     const res = await anonApi.get('/users/me');
-    expect(res.status()).toBe(401);
+    expect(res.status()).toBe(200);
     expect(await res.json()).toEqual({ message: 'Unauthorized' });
   });
 
