@@ -103,6 +103,83 @@ jobs:
         if: ${{ always() }}
         run: docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" down -v
 
+  legacy-suite:
+    name: legacy suite (fully parallel, 4 workers)
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: http://localhost:4200
+      API_URL: http://localhost:8091
+      CUSTOMER_EMAIL: ${{ secrets.CUSTOMER_EMAIL }}
+      CUSTOMER_PASSWORD: ${{ secrets.CUSTOMER_PASSWORD }}
+      CUSTOMER2_EMAIL: ${{ secrets.CUSTOMER2_EMAIL }}
+      CUSTOMER2_PASSWORD: ${{ secrets.CUSTOMER2_PASSWORD }}
+      ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+      TOOLSHOP_DIR: ${{ github.workspace }}/../toolshop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Toolshop
+        run: |
+          rm -rf "$TOOLSHOP_DIR"
+          git clone --quiet "$TOOLSHOP_REPO" "$TOOLSHOP_DIR"
+          git -C "$TOOLSHOP_DIR" checkout --quiet "$TOOLSHOP_REF"
+          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" up -d --build
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Seed Toolshop
+        run: |
+          cd "$TOOLSHOP_DIR"
+          code=$(docker wait "$(docker compose -f docker-compose.yml ps -aq composer)")
+          if [ "$code" != 0 ]; then
+            docker compose -f docker-compose.yml run --rm -e COMPOSER_PROCESS_TIMEOUT=0 composer
+          fi
+          seeded=false
+          for attempt in $(seq 1 20); do
+            if docker compose -f docker-compose.yml exec -T laravel-api php artisan migrate:fresh --seed --force; then
+              seeded=true
+              break
+            fi
+            echo "Database not ready (attempt $attempt), retrying in 5s"
+            sleep 5
+          done
+          [ "$seeded" = true ] || exit 1
+          docker compose -f docker-compose.yml exec -T -u root laravel-api chown -R www-data:www-data storage bootstrap/cache
+
+      - name: Wait for Toolshop API and UI
+        run: |
+          curl -sf -o /dev/null --retry 120 --retry-delay 5 --retry-all-errors http://localhost:8091/products
+          curl -sf -o /dev/null --retry 180 --retry-delay 5 --retry-all-errors http://localhost:4200
+
+      - name: Run legacy suite, run 1
+        run: npx playwright test -c legacy-suite/playwright.legacy.config.ts --fully-parallel --workers=4
+
+      - name: Run legacy suite, run 2
+        run: npx playwright test -c legacy-suite/playwright.legacy.config.ts --fully-parallel --workers=4
+
+      - name: Upload legacy report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-legacy
+          path: playwright-report-legacy
+          retention-days: 30
+
+      - name: Stop Toolshop
+        if: ${{ always() }}
+        run: docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" down -v
+
   merge-reports:
     if: ${{ !cancelled() }}
     needs: [test]
