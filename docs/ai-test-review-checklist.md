@@ -1,0 +1,21 @@
+# AI test review checklist
+
+Use it on any test an AI assistant wrote (or any test you didn't watch fail). Each check comes from something that went wrong in Days 1–6.
+
+| # | Check | How to check | Where I saw it |
+|---|---|---|---|
+| 1 | **The test runs as the role its name says.** | Read the login or `storageState`. A "customer" test must not log in as the admin or run as a guest. | Day 6: `admin-access` logged in as the admin to prove the customer is blocked. |
+| 2 | **Every negative test has a positive control.** | For "X is blocked", look for a matching "Y is allowed" test that runs and isn't skipped. | Day 4: customer 403 paired with admin 200. Day 6: the admin control in `users-api` was `test.skip`. |
+| 3 | **Assertions name the exact expected value.** | Reject `not.toBe(200)`, `> 0`, `toBeTruthy()` on a status, or "not the login page". Ask what wrong result would still pass. | Day 6: `not.toBe(200)` would accept a 500; `count > 0` would accept the unfiltered home page. |
+| 4 | **Status codes match the real API, not the docs or a guess.** | Check against a real response. Create returns 201, delete returns 204, a duplicate returns 409. | Day 4: Swagger didn't match reality (Q-001). Day 6: a favorite create expected 200. |
+| 5 | **I have seen the test fail.** | Break the app or the assertion (or run as the wrong role) and confirm it goes red for the right reason. | Day 5: the CI gate was proven red, then green. Day 6: the fixed `admin-access` fails when run as the admin. |
+| 6 | **No test depends on another test.** | Run it alone (`-g`), with `--fully-parallel`, and with `--repeat-each=3`. No module-level variables shared between tests. | Day 3: the drill's token and ID were empty in parallel. Day 6: "cart page lists the product" relied on the previous test's cart. |
+| 7 | **The test owns its data and cleans it up.** | Data comes from a fixture that creates it and deletes it in teardown. It never uses "the first product" or other shared seed data that can already be taken. | Day 2: fixtures with teardown. Day 6: the favorite test hit 409 on the seeded customer's existing favorite. |
+| 8 | **No hard waits.** | Search for `waitForTimeout`. Replace it with a web-first assertion or `waitForResponse` on the real request. | Day 6: 3 s sleeps in `admin-access` and `search`. |
+| 9 | **No one-shot reads of a changing page.** | `count()`, `textContent()` or `isVisible()` followed by a plain `expect` doesn't retry. Use `toHaveCount`, `toHaveText` or `toBeVisible`, after waiting for the response. | Day 6: `search` read `count()` while the results were loading and got 0. |
+| 10 | **The assertion checks the outcome, not just that something happened.** | After an action, check the data the user should see: the right product name, quantity and number of rows. Compare with the API's answer when you can. | Day 6: the search results are now compared with `/products/search`; the cart checks the product's name and quantity. |
+| 11 | **No skipped, commented-out or always-passing tests.** | Search for `test.skip`, `test.only`, `test.fixme` and empty test bodies. A skipped test needs a reason and an issue link. | Day 6: the skipped admin test in `users-api`. |
+| 12 | **Known defects are marked, not hidden.** | A test for a real bug uses `test.fail()` with an issue annotation linking to a report in `defects/`. It must not be loosened until it passes. | Day 4: D-001 to D-004 kept as `test.fail()`. |
+| 13 | **Locators follow the project's convention.** | Use `getByTestId` (`data-test`) or role locators. No CSS chains, nth-child or text that changes. | Day 2 conventions. Day 6: raw `[data-test=...]` selectors replaced. |
+| 14 | **No secrets or environment-specific values in the code.** | Credentials come from env or secrets. IDs that change on a reseed (product IDs) are looked up at runtime. | Day 1: `.env` is never committed. Day 5: CI secrets. Product IDs change on every reseed. |
+| 15 | **A failure is diagnosed before it's fixed.** | Check whether it's the test, the app or the environment. Look at the trace and the server logs before you add retries or longer timeouts. | Day 5: the CI 500 was a storage permission problem. Day 6: the parallel timeouts were Windows disk I/O, not the tests. |
