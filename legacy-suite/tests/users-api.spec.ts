@@ -1,18 +1,18 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../tests/fixtures';
 
-const API = process.env.API_URL ?? 'http://localhost:8091';
-
-test('only admins can list users', async ({ request }) => {
-  const res = await request.get(`${API}/users`);
-  expect(res.status()).not.toBe(200);
+test('no token gets 401 on the users list', async ({ anonApi }) => {
+  const res = await anonApi.get('/users');
+  expect(res.status()).toBe(401);
 });
 
-test.skip('admin can list users', async ({ request }) => {
-  const login = await request.post(`${API}/users/login`, {
-    data: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD },
-  });
-  const res = await request.get(`${API}/users`, {
-    headers: { Authorization: `Bearer ${(await login.json()).access_token}` },
-  });
+test('customer gets 403 on the users list', async ({ api }) => {
+  const res = await api.get('/users');
+  expect(res.status()).toBe(403);
+});
+
+test('admin can list users', async ({ adminApi }) => {
+  const res = await adminApi.get('/users');
   expect(res.status()).toBe(200);
+  const emails = (await res.json()).data.map((u: { email: string }) => u.email);
+  expect(emails).toContain(process.env.CUSTOMER_EMAIL);
 });
