@@ -11,3 +11,8 @@ node_modules/
 # Secrets and saved logins
 .env
 .auth/
+
+# JMeter
+*.jtl
+perf/results/*-report/
+perf/results/*.log
