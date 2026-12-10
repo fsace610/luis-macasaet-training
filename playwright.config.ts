@@ -2,8 +2,12 @@ import { defineConfig, devices } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const envFile = fs.existsSync(path.join(__dirname, '.env')) ? '.env' : 'env.example';
-process.loadEnvFile(path.join(__dirname, envFile));
+const envPath = path.join(__dirname, '.env');
+if (fs.existsSync(envPath)) {
+  process.loadEnvFile(envPath);
+} else if (!process.env.CI) {
+  throw new Error('Missing .env: copy env.example to .env and fill in the credentials');
+}
 
 export default defineConfig({
   testDir: './tests',
