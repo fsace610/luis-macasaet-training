@@ -10,6 +10,7 @@ type Favorite = { id: string; productId: string; productName: string };
 
 type Fixtures = {
   api: APIRequestContext;
+  anonApi: APIRequestContext;
   favorite: Favorite;
 };
 
@@ -22,15 +23,24 @@ function customerToken(): string {
   return token;
 }
 
+export async function apiContext(token?: string): Promise<APIRequestContext> {
+  const apiUrl = process.env.API_URL;
+  if (!apiUrl) throw new Error('Missing API_URL in .env');
+  return playwrightRequest.newContext({
+    baseURL: apiUrl,
+    extraHTTPHeaders: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+}
+
 export const test = base.extend<Fixtures>({
   api: async ({}, use) => {
-    const apiUrl = process.env.API_URL;
-    if (!apiUrl) throw new Error('Missing API_URL in .env');
+    const api = await apiContext(customerToken());
+    await use(api);
+    await api.dispose();
+  },
 
-    const api = await playwrightRequest.newContext({
-      baseURL: apiUrl,
-      extraHTTPHeaders: { Authorization: `Bearer ${customerToken()}`, Accept: 'application/json' },
-    });
+  anonApi: async ({}, use) => {
+    const api = await apiContext();
     await use(api);
     await api.dispose();
   },
@@ -39,9 +49,10 @@ export const test = base.extend<Fixtures>({
     const favorite = await createFavorite(api, testInfo.parallelIndex);
     await use(favorite);
 
-    // 404 when the test already removed it.
+    // DELETE returns 204 even when nothing was deleted (D-002), so read it back.
     const deleted = await api.delete(`/favorites/${favorite.id}`);
-    expect([204, 404]).toContain(deleted.status());
+    expect(deleted.status()).toBe(204);
+    expect((await api.get(`/favorites/${favorite.id}`)).status()).toBe(404);
   },
 });
 
