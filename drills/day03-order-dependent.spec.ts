@@ -1,33 +1,25 @@
-import { test, expect } from '@playwright/test';
-import { anyProductId } from '../support/product';
+import { test, expect } from '../tests/fixtures';
 
-// Day 3 drill. This file passes when run the default way and fails in other ways.
-// Find out which runs fail and why (use the trace), then fix it so that every test passes alone,
-// with --repeat-each=3, and with --fully-parallel --workers=4.
-const API = process.env.API_URL ?? 'http://localhost:8091';
-let token = '';
-let favoriteId = '';
-
-test('customer logs in', async ({ request }) => {
-  const res = await request.post(`${API}/users/login`, {
+test('customer logs in', async ({ anonApi }) => {
+  const res = await anonApi.post('/users/login', {
     data: { email: process.env.CUSTOMER_EMAIL, password: process.env.CUSTOMER_PASSWORD },
   });
   expect(res.status()).toBe(200);
-  token = (await res.json()).access_token;
+  expect((await res.json()).access_token).toEqual(expect.any(String));
 });
 
-test('customer adds a favorite', async ({ request }) => {
-  const res = await request.post(`${API}/favorites`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: { product_id: await anyProductId(request, API) },
-  });
+test('favorite created by the fixture can be read back', async ({ api, favorite }) => {
+  const res = await api.get(`/favorites/${favorite.id}`);
   expect(res.status()).toBe(200);
-  favoriteId = (await res.json()).id;
+  expect((await res.json()).product_id).toBe(favorite.productId);
 });
 
-test('customer removes the favorite', async ({ request }) => {
-  const res = await request.delete(`${API}/favorites/${favoriteId}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+test('customer removes the favorite', async ({ api, favorite }) => {
+  const res = await api.delete(`/favorites/${favorite.id}`);
   expect(res.status()).toBe(204);
+
+  const list = await api.get('/favorites');
+  expect(list.status()).toBe(200);
+  const ids = (await list.json()).map((f: { id: string }) => f.id);
+  expect(ids).not.toContain(favorite.id);
 });

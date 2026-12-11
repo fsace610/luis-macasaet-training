@@ -29,5 +29,6 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
     },
+    { name: 'drills', testDir: './drills', dependencies: ['setup'] },
   ],
 });
