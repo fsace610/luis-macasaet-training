@@ -2,7 +2,9 @@
   "name": "luis-macasaet-training",
   "version": "1.0.0",
   "main": "index.js",
-  "scripts": {},
+  "scripts": {
+    "perf:check": "node perf/check-thresholds.mjs"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",

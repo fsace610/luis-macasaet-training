@@ -29,7 +29,7 @@
           </elementProp>
           <elementProp name="" elementType="Header">
             <stringProp name="Header.name">Authorization</stringProp>
-            <stringProp name="Header.value">Token ${__P(token,abcdef0123456789)}</stringProp>
+            <stringProp name="Header.value">Token ${__P(token)}</stringProp>
           </elementProp>
         </collectionProp>
       </HeaderManager>
