@@ -1,0 +1,12 @@
+name: Toolshop logs
+description: Print Toolshop API errors and container logs. Needs TOOLSHOP_DIR in the job env.
+runs:
+  using: composite
+  steps:
+    - name: Print logs
+      shell: bash
+      run: |
+        curl -s http://localhost:8091/products | head -c 2000 || true
+        echo
+        docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" exec -T laravel-api sh -c 'ls -la storage storage/logs; tail -n 40 storage/logs/laravel.log' || true
+        docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" logs --tail 100

@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   TOOLSHOP_REPO: https://github.com/testsmith-io/practice-software-testing
   TOOLSHOP_REF: ae7caecb811dd8952c09d997e69be7cb946ecd44
@@ -15,6 +18,7 @@ defaults:
 
 jobs:
   test:
+    # Required check on main: if you rename it, update branch protection too.
     name: test (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     timeout-minutes: 60
     runs-on: ubuntu-latest
@@ -36,13 +40,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start Toolshop
-        run: |
-          rm -rf "$TOOLSHOP_DIR"
-          git clone --quiet "$TOOLSHOP_REPO" "$TOOLSHOP_DIR"
-          git -C "$TOOLSHOP_DIR" checkout --quiet "$TOOLSHOP_REF"
-          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" up -d --build
-
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
@@ -54,31 +51,8 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Seed Toolshop
-        run: |
-          cd "$TOOLSHOP_DIR"
-          code=$(docker wait "$(docker compose -f docker-compose.yml ps -aq composer)")
-          if [ "$code" != 0 ]; then
-            echo "composer install exited with $code, retrying without the process timeout"
-            docker compose -f docker-compose.yml run --rm -e COMPOSER_PROCESS_TIMEOUT=0 composer
-          fi
-          seeded=false
-          for attempt in $(seq 1 20); do
-            if docker compose -f docker-compose.yml exec -T laravel-api php artisan migrate:fresh --seed --force; then
-              seeded=true
-              break
-            fi
-            echo "Database not ready (attempt $attempt), retrying in 5s"
-            sleep 5
-          done
-          [ "$seeded" = true ] || exit 1
-          # composer writes these as its own uid; php-fpm runs as www-data and must write here.
-          docker compose -f docker-compose.yml exec -T -u root laravel-api chown -R www-data:www-data storage bootstrap/cache
-
-      - name: Wait for Toolshop API and UI
-        run: |
-          curl -sf -o /dev/null --retry 120 --retry-delay 5 --retry-all-errors http://localhost:8091/products
-          curl -sf -o /dev/null --retry 180 --retry-delay 5 --retry-all-errors http://localhost:4200
+      - name: Start, seed and wait for Toolshop
+        uses: ./.github/actions/toolshop
 
       - name: Run Playwright tests
         run: npx playwright test --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }}
@@ -93,11 +67,7 @@ jobs:
 
       - name: Toolshop logs on failure
         if: ${{ failure() }}
-        run: |
-          curl -s http://localhost:8091/products | head -c 2000 || true
-          echo
-          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" exec -T laravel-api sh -c 'ls -la storage storage/logs; tail -n 40 storage/logs/laravel.log' || true
-          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" logs --tail 100
+        uses: ./.github/actions/toolshop-logs
 
       - name: Stop Toolshop
         if: ${{ always() }}
@@ -120,13 +90,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Start Toolshop
-        run: |
-          rm -rf "$TOOLSHOP_DIR"
-          git clone --quiet "$TOOLSHOP_REPO" "$TOOLSHOP_DIR"
-          git -C "$TOOLSHOP_DIR" checkout --quiet "$TOOLSHOP_REF"
-          docker compose -f "$TOOLSHOP_DIR/docker-compose.yml" up -d --build
-
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
@@ -138,35 +101,11 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
 
-      - name: Seed Toolshop
-        run: |
-          cd "$TOOLSHOP_DIR"
-          code=$(docker wait "$(docker compose -f docker-compose.yml ps -aq composer)")
-          if [ "$code" != 0 ]; then
-            docker compose -f docker-compose.yml run --rm -e COMPOSER_PROCESS_TIMEOUT=0 composer
-          fi
-          seeded=false
-          for attempt in $(seq 1 20); do
-            if docker compose -f docker-compose.yml exec -T laravel-api php artisan migrate:fresh --seed --force; then
-              seeded=true
-              break
-            fi
-            echo "Database not ready (attempt $attempt), retrying in 5s"
-            sleep 5
-          done
-          [ "$seeded" = true ] || exit 1
-          docker compose -f docker-compose.yml exec -T -u root laravel-api chown -R www-data:www-data storage bootstrap/cache
+      - name: Start, seed and wait for Toolshop
+        uses: ./.github/actions/toolshop
 
-      - name: Wait for Toolshop API and UI
-        run: |
-          curl -sf -o /dev/null --retry 120 --retry-delay 5 --retry-all-errors http://localhost:8091/products
-          curl -sf -o /dev/null --retry 180 --retry-delay 5 --retry-all-errors http://localhost:4200
-
-      - name: Run legacy suite, run 1
-        run: npx playwright test -c legacy-suite/playwright.legacy.config.ts --fully-parallel --workers=4
-
-      - name: Run legacy suite, run 2
-        run: npx playwright test -c legacy-suite/playwright.legacy.config.ts --fully-parallel --workers=4
+      - name: Run legacy suite twice
+        run: npx playwright test -c legacy-suite/playwright.legacy.config.ts --fully-parallel --workers=4 --repeat-each=2
 
       - name: Upload legacy report
         if: ${{ !cancelled() }}
@@ -175,6 +114,10 @@ jobs:
           name: playwright-report-legacy
           path: playwright-report-legacy
           retention-days: 30
+
+      - name: Toolshop logs on failure
+        if: ${{ failure() }}
+        uses: ./.github/actions/toolshop-logs
 
       - name: Stop Toolshop
         if: ${{ always() }}
