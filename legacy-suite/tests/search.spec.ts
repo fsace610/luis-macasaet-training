@@ -1,7 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../tests/fixtures';
 
-test('search finds pliers', async ({ page, request }) => {
-  const api = await request.get(`${process.env.API_URL}/products/search?q=Pliers`);
+test('search finds pliers', async ({ page, anonApi }) => {
+  const api = await anonApi.get('/products/search?q=Pliers');
   expect(api.status()).toBe(200);
   const expected: string[] = (await api.json()).data.map((p: { name: string }) => p.name);
   expect(expected.length).toBeGreaterThan(0);

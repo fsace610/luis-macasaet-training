@@ -1,4 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
+import { authFile } from '../../tests/fixtures';
 
 const apiCall = (page: Page, method: string, path: RegExp) =>
   page.waitForResponse((res) => res.request().method() === method && path.test(new URL(res.url()).pathname));
@@ -15,13 +16,22 @@ async function addFirstProductToCart(page: Page): Promise<string> {
 
   const added = apiCall(page, 'POST', /^\/carts\/[^/]+$/);
   await page.getByTestId('add-to-cart').click();
-  expect((await added).ok()).toBe(true);
+  expect((await added).status()).toBe(200);
   await expect(page.getByTestId('cart-quantity')).toHaveText('1');
   return name;
 }
 
 test('guest adds a product to the cart', async ({ page }) => {
   await addFirstProductToCart(page);
+});
+
+test.describe('as the customer', () => {
+  test.use({ storageState: authFile('customer') });
+
+  test('customer adds a product to the cart', async ({ page }) => {
+    await addFirstProductToCart(page);
+    await expect(page.getByTestId('nav-menu')).toBeVisible();
+  });
 });
 
 test('cart page lists the product', async ({ page }) => {

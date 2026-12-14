@@ -1,7 +1,34 @@
-import { test, expect, registerUser } from '../fixtures';
+import { test as base, expect, registerUser, NewUser } from '../fixtures';
+import { anyProductId } from '../../support/product';
 
-const DEFECTS = 'https://github.com/fsace610/luis-macasaet-training/blob/day-04-api-authz/defects';
+const DEFECTS = 'https://github.com/fsace610/luis-macasaet-training/blob/main/defects';
 const issue = (file: string) => ({ annotation: { type: 'issue', description: `${DEFECTS}/${file}` } });
+
+// Setup for the test.fail() tests lives in fixtures, so a broken step fails the test instead of passing as "expected to fail".
+const test = base.extend<{ otherFavoriteId: string; deletedFavoriteId: string; deletedUserId: string }>({
+  otherFavoriteId: async ({ newUser, anonApi }, use) => {
+    await use(await createFavorite(newUser, anonApi));
+  },
+
+  deletedFavoriteId: async ({ newUser, anonApi }, use) => {
+    const id = await createFavorite(newUser, anonApi);
+    expect((await newUser.api.delete(`/favorites/${id}`)).status()).toBe(204);
+    expect((await newUser.api.get(`/favorites/${id}`)).status()).toBe(404);
+    await use(id);
+  },
+
+  deletedUserId: async ({ anonApi, adminApi }, use) => {
+    const user = await registerUser(anonApi);
+    expect((await adminApi.delete(`/users/${user.id}`)).status()).toBe(204);
+    await use(user.id);
+  },
+});
+
+async function createFavorite(owner: NewUser, anonApi: import('@playwright/test').APIRequestContext): Promise<string> {
+  const res = await owner.api.post('/favorites', { data: { product_id: await anyProductId(anonApi, process.env.API_URL!) } });
+  expect(res.status()).toBe(201);
+  return (await res.json()).id;
+}
 
 test.describe('login', () => {
   test('valid login returns 200 with a bearer token', async ({ anonApi }) => {
@@ -71,9 +98,12 @@ test.describe('users list', () => {
     expect(body.data.map((u: { email: string }) => u.email)).toContain(process.env.CUSTOMER_EMAIL);
   });
 
-  test('customer cannot search users', issue('D-003-users-search-exposes-all-users.md'), async ({ api, adminApi }) => {
-    test.fail();
+  test('admin can search users (positive control)', async ({ adminApi }) => {
     expect((await adminApi.get('/users/search?q=a')).status()).toBe(200);
+  });
+
+  test('customer cannot search users', issue('D-003-users-search-exposes-all-users.md'), async ({ api }) => {
+    test.fail();
     expect((await api.get('/users/search?q=a')).status()).toBe(403);
   });
 });
@@ -98,31 +128,30 @@ test.describe('another user\'s record', () => {
     expect((await adminApi.get(`/users/${newUser.id}`)).status()).toBe(200);
   });
 
-  test('customer cannot read another user\'s favorite', issue('D-001-favorite-read-other-user.md'), async ({ api, newUser, anonApi }) => {
-    test.fail();
-    const fav = await newUser.api.post('/favorites', { data: { product_id: await firstProduct(anonApi) } });
-    expect(fav.status()).toBe(201);
-    const { id } = await fav.json();
-
-    expect((await anonApi.get(`/favorites/${id}`)).status()).toBe(401);
-    expect((await newUser.api.get(`/favorites/${id}`)).status()).toBe(200);
-    expect((await api.get(`/favorites/${id}`)).status()).toBe(404);
+  test('a favorite returns 401 with no token and 200 for its owner (positive control)', async ({ newUser, anonApi, otherFavoriteId }) => {
+    expect((await anonApi.get(`/favorites/${otherFavoriteId}`)).status()).toBe(401);
+    expect((await newUser.api.get(`/favorites/${otherFavoriteId}`)).status()).toBe(200);
   });
 
-  test('customer cannot delete another user\'s favorite', issue('D-002-favorite-delete-always-204.md'), async ({ api, newUser, anonApi }) => {
+  test('customer cannot read another user\'s favorite', issue('D-001-favorite-read-other-user.md'), async ({ api, otherFavoriteId }) => {
     test.fail();
-    const fav = await newUser.api.post('/favorites', { data: { product_id: await firstProduct(anonApi) } });
-    expect(fav.status()).toBe(201);
-    const { id } = await fav.json();
+    expect((await api.get(`/favorites/${otherFavoriteId}`)).status()).toBe(404);
+  });
 
-    expect((await api.delete(`/favorites/${id}`)).status()).toBe(404);
-    expect((await newUser.api.get(`/favorites/${id}`)).status()).toBe(200);
+  test('customer deleting another user\'s favorite leaves it in place', async ({ api, newUser, otherFavoriteId }) => {
+    await api.delete(`/favorites/${otherFavoriteId}`);
+    expect((await newUser.api.get(`/favorites/${otherFavoriteId}`)).status()).toBe(200);
+  });
+
+  test('customer cannot delete another user\'s favorite', issue('D-002-favorite-delete-always-204.md'), async ({ api, otherFavoriteId }) => {
+    test.fail();
+    expect((await api.delete(`/favorites/${otherFavoriteId}`)).status()).toBe(404);
   });
 });
 
 test.describe('favorites lifecycle', () => {
   test('create, read back, delete', async ({ newUser, anonApi }) => {
-    const productId = await firstProduct(anonApi);
+    const productId = await anyProductId(anonApi, process.env.API_URL!);
     const created = await newUser.api.post('/favorites', { data: { product_id: productId } });
     expect(created.status()).toBe(201);
     const fav = await created.json();
@@ -139,14 +168,9 @@ test.describe('favorites lifecycle', () => {
     expect((await newUser.api.get(`/favorites/${fav.id}`)).status()).toBe(404);
   });
 
-  test('deleting the same favorite twice returns 404', issue('D-002-favorite-delete-always-204.md'), async ({ newUser, anonApi }) => {
+  test('deleting the same favorite twice returns 404', issue('D-002-favorite-delete-always-204.md'), async ({ newUser, deletedFavoriteId }) => {
     test.fail();
-    const created = await newUser.api.post('/favorites', { data: { product_id: await firstProduct(anonApi) } });
-    expect(created.status()).toBe(201);
-    const { id } = await created.json();
-
-    expect((await newUser.api.delete(`/favorites/${id}`)).status()).toBe(204);
-    expect((await newUser.api.delete(`/favorites/${id}`)).status()).toBe(404);
+    expect((await newUser.api.delete(`/favorites/${deletedFavoriteId}`)).status()).toBe(404);
   });
 
   test('missing product_id returns 422', async ({ newUser }) => {
@@ -168,16 +192,8 @@ test.describe('register', () => {
     expect(res.status()).toBe(409);
   });
 
-  test('admin deleting a user twice returns 404', issue('D-004-delete-missing-user-500.md'), async ({ anonApi, adminApi }) => {
+  test('admin deleting a user twice returns 404', issue('D-004-delete-missing-user-500.md'), async ({ adminApi, deletedUserId }) => {
     test.fail();
-    const user = await registerUser(anonApi);
-    expect((await adminApi.delete(`/users/${user.id}`)).status()).toBe(204);
-    expect((await adminApi.delete(`/users/${user.id}`)).status()).toBe(404);
+    expect((await adminApi.delete(`/users/${deletedUserId}`)).status()).toBe(404);
   });
 });
-
-async function firstProduct(anonApi: import('@playwright/test').APIRequestContext): Promise<string> {
-  const res = await anonApi.get('/products');
-  expect(res.status()).toBe(200);
-  return (await res.json()).data[0].id;
-}
