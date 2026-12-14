@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
   TOOLSHOP_REPO: https://github.com/testsmith-io/practice-software-testing
   TOOLSHOP_REF: ae7caecb811dd8952c09d997e69be7cb946ecd44
@@ -15,6 +18,7 @@ defaults:
 
 jobs:
   test:
+    # Required check on main: if you rename it, update branch protection too.
     name: test (shard ${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     timeout-minutes: 60
     runs-on: ubuntu-latest
