@@ -16,3 +16,4 @@ node_modules/
 *.jtl
 perf/results/*-report/
 perf/results/*.log
+/jmeter.log
