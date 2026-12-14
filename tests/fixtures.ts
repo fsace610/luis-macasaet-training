@@ -76,9 +76,13 @@ export const test = base.extend<Fixtures>({
     await use({ ...user, api });
 
     const favorites = await api.get('/favorites');
-    if (favorites.status() === 200) {
-      for (const f of await favorites.json()) await api.delete(`/favorites/${f.id}`);
+    expect(favorites.status()).toBe(200);
+    for (const f of await favorites.json()) {
+      expect((await api.delete(`/favorites/${f.id}`)).status()).toBe(204);
     }
+    const remaining = await api.get('/favorites');
+    expect(remaining.status()).toBe(200);
+    expect(await remaining.json()).toEqual([]);
     await api.dispose();
     const deleted = await adminApi.delete(`/users/${user.id}`);
     expect(deleted.status()).toBe(204);
@@ -88,9 +92,10 @@ export const test = base.extend<Fixtures>({
     const favorite = await createFavorite(api, testInfo.parallelIndex);
     await use(favorite);
 
-    // 404 when the test already removed it.
+    // DELETE returns 204 even when nothing was deleted (D-002), so read it back.
     const deleted = await api.delete(`/favorites/${favorite.id}`);
-    expect([204, 404]).toContain(deleted.status());
+    expect(deleted.status()).toBe(204);
+    expect((await api.get(`/favorites/${favorite.id}`)).status()).toBe(404);
   },
 });
 

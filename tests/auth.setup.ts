@@ -2,11 +2,11 @@ import { test as setup, expect } from '@playwright/test';
 import { authFile } from './fixtures';
 
 const roles = [
-  { role: 'customer', emailVar: 'CUSTOMER_EMAIL', passwordVar: 'CUSTOMER_PASSWORD', name: 'Jane Doe' },
-  { role: 'admin', emailVar: 'ADMIN_EMAIL', passwordVar: 'ADMIN_PASSWORD', name: 'John Doe' },
+  { role: 'customer', emailVar: 'CUSTOMER_EMAIL', passwordVar: 'CUSTOMER_PASSWORD' },
+  { role: 'admin', emailVar: 'ADMIN_EMAIL', passwordVar: 'ADMIN_PASSWORD' },
 ] as const;
 
-for (const { role, emailVar, passwordVar, name } of roles) {
+for (const { role, emailVar, passwordVar } of roles) {
   setup(`authenticate as ${role}`, async ({ page }) => {
     const email = process.env[emailVar];
     const password = process.env[passwordVar];
@@ -22,7 +22,8 @@ for (const { role, emailVar, passwordVar, name } of roles) {
     await page.getByTestId('login-submit').click();
     expect((await loginResponse).status()).toBe(200);
 
-    await expect(page.getByTestId('nav-menu')).toHaveText(name);
+    await expect(page.getByTestId('nav-menu')).toBeVisible();
+    await expect(page.getByTestId('nav-sign-in')).toBeHidden();
     await page.context().storageState({ path: authFile(role) });
   });
 }
