@@ -40,8 +40,8 @@ No.
 
 **Then:**
 - CSV with thousands of unique accounts and the full login flow
-- Open model: Arrivals Thread Group or Throughput Shaping Timer
-- 25 → 50 → 65 → 75 logins/s, ramping up and holding each for 10 minutes
+- Open model: the built-in Open Model Thread Group (JMeter 5.6.3, no plugins)
+- 25, 50, 65 and 75 logins/s, each as its own hold, for example `rate(50/sec) random_arrivals(15 min) pause(5 sec)` for the 50/s target
 - Soak at 50/s for 30–60 minutes, then a separate breakpoint run
 - Production-like environment (or a documented sizing ratio), distributed generators
 - Stop if errors > 1% or p95 > 1 s for 2 minutes

@@ -1,0 +1,34 @@
+{
+  "Total" : {
+    "transaction" : "Total",
+    "sampleCount" : 19500,
+    "errorCount" : 0,
+    "errorPct" : 0.0,
+    "meanResTime" : 73.46733333333353,
+    "medianResTime" : 74.0,
+    "minResTime" : 6.0,
+    "maxResTime" : 280.0,
+    "pct1ResTime" : 114.0,
+    "pct2ResTime" : 124.0,
+    "pct3ResTime" : 148.0,
+    "throughput" : 65.03316691512671,
+    "receivedKBytesPerSec" : 48.594636780383,
+    "sentKBytesPerSec" : 24.133401784910305
+  },
+  "POST /api/pizza" : {
+    "transaction" : "POST /api/pizza",
+    "sampleCount" : 19500,
+    "errorCount" : 0,
+    "errorPct" : 0.0,
+    "meanResTime" : 73.46733333333353,
+    "medianResTime" : 74.0,
+    "minResTime" : 6.0,
+    "maxResTime" : 280.0,
+    "pct1ResTime" : 114.0,
+    "pct2ResTime" : 124.0,
+    "pct3ResTime" : 148.0,
+    "throughput" : 65.03316691512671,
+    "receivedKBytesPerSec" : 48.594636780383,
+    "sentKBytesPerSec" : 24.133401784910305
+  }
+}

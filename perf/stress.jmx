@@ -29,7 +29,7 @@
           </elementProp>
           <elementProp name="" elementType="Header">
             <stringProp name="Header.name">Authorization</stringProp>
-            <stringProp name="Header.value">Token ${__P(token,abcdef0123456789)}</stringProp>
+            <stringProp name="Header.value">Token ${__P(token)}</stringProp>
           </elementProp>
         </collectionProp>
       </HeaderManager>
@@ -37,7 +37,7 @@
       <OpenModelThreadGroup guiclass="OpenModelThreadGroupGui" testclass="OpenModelThreadGroup" testname="Open Model Thread Group">
         <elementProp name="ThreadGroup.main_controller" elementType="OpenModelThreadGroupController"/>
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
-        <stringProp name="OpenModelThreadGroup.schedule">rate(40/sec) random_arrivals(2 min) rate(100/sec) random_arrivals(2 min) rate(200/sec) random_arrivals(2 min) rate(400/sec) random_arrivals(2 min) pause(5 sec)</stringProp>
+        <stringProp name="OpenModelThreadGroup.schedule">rate(${__P(r1,40)}/sec) random_arrivals(${__P(step,2)} min) rate(${__P(r2,100)}/sec) random_arrivals(${__P(step,2)} min) rate(${__P(r3,200)}/sec) random_arrivals(${__P(step,2)} min) rate(${__P(r4,400)}/sec) random_arrivals(${__P(step,2)} min) pause(5 sec)</stringProp>
         <stringProp name="OpenModelThreadGroup.random_seed"></stringProp>
       </OpenModelThreadGroup>
       <hashTree>
