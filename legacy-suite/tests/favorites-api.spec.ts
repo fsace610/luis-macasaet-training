@@ -1,16 +1,11 @@
-import { test, expect } from '@playwright/test';
-import { anyProductId } from '../../support/product';
+import { test, expect } from '../../tests/fixtures';
 
-const API = process.env.API_URL ?? 'http://localhost:8091';
-
-test('customer saves a favorite', async ({ request }) => {
-  const login = await request.post(`${API}/users/login`, {
-    data: { email: process.env.CUSTOMER_EMAIL, password: process.env.CUSTOMER_PASSWORD },
-  });
-  const token = (await login.json()).access_token;
-  const res = await request.post(`${API}/favorites`, {
-    headers: { Authorization: `Bearer ${token}` },
-    data: { product_id: await anyProductId(request, API) },
-  });
+test('customer saves a favorite', async ({ api, favorite }) => {
+  const res = await api.get(`/favorites/${favorite.id}`);
   expect(res.status()).toBe(200);
+  expect((await res.json()).product_id).toBe(favorite.productId);
+
+  const list = await api.get('/favorites');
+  expect(list.status()).toBe(200);
+  expect((await list.json()).map((f: { id: string }) => f.id)).toContain(favorite.id);
 });
