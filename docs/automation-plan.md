@@ -1,9 +1,9 @@
 # Toolshop automation plan — first 6 weeks
 
-In 6 weeks, about half of the 300 regression cases (the highest-risk ones) will run as automated tests in github actions and on demand. A full manual regression should drop from 3 days to about 1. Every Friday you get one number to check: **regression cases covered by tests passing in CI on `main`**, against that week's target.
+In 6 weeks, about half of the 300 regression cases (the highest-risk ones) will run as automated tests in GitHub Actions and on demand. A full manual regression should drop from 3 days to about 1. Every Friday you get one number to check: **regression cases covered by tests passing in CI on `main`**, against that week's target.
 
 ## How progress is measured
-- **What counts:** a case is "automated" only when its test is merged and passing on github actions when ran. Tests that are written but not merged, or still failing, don't count.
+- **What counts:** a case is "automated" only when its test is merged and passing on GitHub Actions when run. Tests that are written but not merged, or still failing, don't count.
 - **Tracking:** each test is tagged with its spreadsheet ID, so the coverage count comes straight from the CI report.
 - **Friday status:**
   - Cases covered against the target
