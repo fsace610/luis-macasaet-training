@@ -6,11 +6,13 @@
 | What | Where it runs | Result |
 |---|---|---|
 | TS-201 search: 9 automated tests. Case, word-start partials, multi-word, no match, and the UI compared with the API | GitHub Actions on every PR, plus locally | Green ([run](https://github.com/fsace610/luis-macasaet-training/actions/runs/48524291694): 43 + 43 passed). 1 known defect check (D-005) |
-| TS-204 admin access: 49 automated tests. All 22 admin pages as the customer and as a guest, 16 admin page controls, admin-only API role checks | GitHub Actions on every PR, plus locally | Green, same run. 3 known defect checks (D-007) |
+| TS-204 admin access: 70 automated tests. All 22 admin pages as the customer and as a guest, 16 admin page controls that wait for each page's own title, admin-only API role checks | GitHub Actions on every PR, plus locally | Green. 3 known defect checks (D-007) |
 | TS-202 sort by price: tested manually across all 6 pages, both directions, in the API and the UI | Manual, local | Pass, apart from D-006 |
 | TS-203 phone: tested manually before the hold | Manual, local | On hold; questions sent to the PO |
 
 The suite stayed green after adding these tests, including the 4-worker legacy job.
+
+**Updated after review (Dec 15):** TS-204 went from 49 to 70 tests (the guest check now covers all 22 admin pages), and the checks were tightened. The run linked above is from Dec 10, before that change; the PR's checks show the current run.
 
 ## Not done
 - **TS-203:** retest and automation wait for the PO's new validation rules (expected tomorrow).

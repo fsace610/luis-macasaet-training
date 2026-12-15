@@ -1,6 +1,6 @@
 import { test, expect, authFile } from './fixtures';
 
-const D007 = { annotation: { type: 'issue', description: 'https://github.com/fsace610/luis-macasaet-training/blob/day-09-client-sim/defects/D-007-catalog-writes-without-admin.md' } };
+const D007 = { annotation: { type: 'issue', description: 'https://github.com/fsace610/luis-macasaet-training/blob/main/defects/D-007-catalog-writes-without-admin.md' } };
 const FAKE_ID = '01ZZZZZZZZZZZZZZZZZZZZZZZZ';
 
 const ADMIN_PAGES = [
@@ -12,6 +12,19 @@ const ADMIN_PAGES = [
   'users', 'users/add', `users/edit/${FAKE_ID}`,
   'settings', 'reports/statistics', 'reports/average-sales-per-month', 'reports/average-sales-per-week',
 ];
+
+// What only the rendered admin page shows. orders/add has no title.
+const ADMIN_CONTENT: Record<string, string> = {
+  'dashboard': 'Sales over the years',
+  'brands': 'Brands', 'brands/add': 'Add Brand',
+  'categories': 'Categories', 'categories/add': 'Add Category',
+  'products': 'Products', 'products/add': 'Add Product',
+  'orders': 'Order', 'orders/add': "This invoice doesn't exist.",
+  'messages': 'Messages',
+  'users': 'Users', 'users/add': 'Add User',
+  'settings': 'Settings', 'reports/statistics': 'Statistics',
+  'reports/average-sales-per-month': 'Average sales per month', 'reports/average-sales-per-week': 'Average sales per week',
+};
 
 const ADMIN_READS = ['/users', '/reports/total-sales-of-years', '/reports/customers-by-country'];
 const ADMIN_DELETES = [`/brands/${FAKE_ID}`, `/categories/${FAKE_ID}`, `/products/${FAKE_ID}`];
@@ -34,16 +47,22 @@ test.describe('TS-204 admin on admin pages (positive control)', () => {
   for (const path of ADMIN_PAGES.filter((p) => !p.includes(FAKE_ID))) {
     test(`admin can open /admin/${path}`, async ({ page }) => {
       await page.goto(`/admin/${path}`);
+      const content = path === 'orders/add' ? page.getByText(ADMIN_CONTENT[path], { exact: true }) : page.getByTestId('page-title');
+      await expect(content).toHaveText(ADMIN_CONTENT[path]);
       await expect(page).toHaveURL(new RegExp(`/admin/${path}$`));
       await expect(page.getByTestId('login-form')).toHaveCount(0);
     });
   }
 });
 
-test('TS-204 a guest is sent to login from /admin/dashboard', async ({ page }) => {
-  await page.goto('/admin/dashboard');
-  await expect(page).toHaveURL(/\/auth\/login$/);
-  await expect(page.getByTestId('login-form')).toBeVisible();
+test.describe('TS-204 guest on admin pages', () => {
+  for (const path of ADMIN_PAGES) {
+    test(`guest is sent to login from /admin/${path.replace(FAKE_ID, ':id')}`, async ({ page }) => {
+      await page.goto(`/admin/${path}`);
+      await expect(page).toHaveURL(/\/auth\/login$/);
+      await expect(page.getByTestId('login-form')).toBeVisible();
+    });
+  }
 });
 
 test.describe('TS-204 admin-only APIs', () => {
@@ -64,42 +83,47 @@ test.describe('TS-204 admin-only APIs', () => {
   }
 });
 
+// These probes send an empty body, so nothing is written. Create answers 422 and update 200 only because no auth check ran (D-007).
+// Any other status is a different problem, so it is checked before test.fail().
 test.describe('TS-204 catalog writes need an admin', () => {
-  test('customer cannot create a brand', D007, async ({ api, adminApi }) => {
+  // No retries: an unexplained 401 on the brand delete must stay visible in CI.
+  test.describe.configure({ retries: 0 });
+
+  test('customer cannot create a brand', D007, async ({ api }) => {
+    const res = await api.post('/brands', { data: {} });
+    expect([403, 422]).toContain(res.status());
     test.fail();
-    const slug = `ts204-${test.info().testId}-${Date.now()}`;
-    const res = await api.post('/brands', { data: { name: slug, slug } });
-    if (res.status() === 201) {
-      const deleted = await adminApi.delete(`/brands/${(await res.json()).id}`);
-      expect(deleted.status()).toBe(204);
-    }
     expect(res.status()).toBe(403);
   });
 
-  test('a guest cannot create a category', D007, async ({ anonApi, adminApi }) => {
+  test('a guest cannot create a category', D007, async ({ anonApi }) => {
+    const res = await anonApi.post('/categories', { data: {} });
+    expect([401, 422]).toContain(res.status());
     test.fail();
-    const slug = `ts204-${test.info().testId}-${Date.now()}`;
-    const res = await anonApi.post('/categories', { data: { name: slug, slug } });
-    if (res.status() === 201) {
-      const deleted = await adminApi.delete(`/categories/${(await res.json()).id}`);
-      expect(deleted.status()).toBe(204);
-    }
     expect(res.status()).toBe(401);
   });
 
   test('customer cannot update a product', D007, async ({ api, anonApi }) => {
+    const list = await anonApi.get('/products');
+    expect(list.status()).toBe(200);
+    const [product] = (await list.json()).data;
+    expect(product?.id).toBeTruthy();
+    const res = await api.patch(`/products/${product.id}`, { data: {} });
+    expect([200, 403]).toContain(res.status());
     test.fail();
-    const product = (await (await anonApi.get('/products')).json()).data[0];
-    const res = await api.patch(`/products/${product.id}`, { data: { price: product.price } });
     expect(res.status()).toBe(403);
   });
 
-  test('admin can create and delete a brand (positive control)', async ({ adminApi }) => {
+  test('admin can create and delete a brand (positive control)', async ({ adminApi }, testInfo) => {
     const slug = `ts204-admin-${Date.now()}`;
     const created = await adminApi.post('/brands', { data: { name: slug, slug } });
     expect(created.status()).toBe(201);
     const { id } = await created.json();
     expect((await adminApi.get(`/brands/${id}`)).status()).toBe(200);
-    expect((await adminApi.delete(`/brands/${id}`)).status()).toBe(204);
+    const deleted = await adminApi.delete(`/brands/${id}`);
+    if (deleted.status() !== 204) {
+      await testInfo.attach('delete-response', { body: `${deleted.status()} ${await deleted.text()}`, contentType: 'text/plain' });
+    }
+    expect(deleted.status()).toBe(204);
   });
 });
